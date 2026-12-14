@@ -3,7 +3,7 @@ description: >-
   When the Sonos favorites change, syncs the names list and every to-do list
   whose entity ID ends in _dial_favorites: new favorites are added checked off
   under their remembered name, and items whose favorite no longer exists are
-  removed (at most 3 per list per run). Never reorders or rechecks existing
+  removed (at most 10 per list per run). Never reorders or rechecks existing
   items.
 mode: restart
 triggers:
@@ -22,7 +22,7 @@ actions:
     data:
       target_list: todo.sonos_favorite_names
       remove_missing: true
-      max_remove: 3
+      max_remove: 10
   - repeat:
       for_each: >-
         {{ states.todo | map(attribute='entity_id')
@@ -33,5 +33,5 @@ actions:
             target_list: "{{ repeat.item }}"
             names_list: todo.sonos_favorite_names
             remove_missing: true
-            max_remove: 3
+            max_remove: 10
   - action: script.sync_sonos_favorite_names
