@@ -1,0 +1,12 @@
+alias: Sonos Favorites - Sync Names Across Dial Lists
+description: >-
+  Every 2 minutes, copies any renamed favorite to the same favorite on the
+  other dial lists.
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: time_pattern
+    minutes: /2
+conditions: []
+actions:
+  - action: script.sync_sonos_favorite_names

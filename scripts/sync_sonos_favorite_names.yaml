@@ -1,0 +1,116 @@
+alias: Sync Sonos favorite names
+description: >-
+  Keeps one spoken name per Sonos favorite across every to-do list whose entity
+  ID ends in _dial_favorites. Rename an item on any of those lists and the next
+  run copies the new name to the same favorite (matched by the Sonos ID in the
+  item description) on the other lists and remembers it on the names list.
+  Shuffle tags such as "(in order)" are not part of the name and stay per list.
+  Rename items on a dial list, not on the names list.
+mode: single
+max_exceeded: silent
+icon: mdi:rename
+fields:
+  names_list:
+    name: Names list
+    description: The to-do list that remembers the names. Defaults to todo.sonos_favorite_names.
+    required: false
+    selector:
+      entity:
+        filter:
+          - domain: todo
+  priority_list:
+    name: Priority list
+    description: >-
+      Optional. If two lists were renamed differently since the last run, this
+      list wins. Otherwise the first list alphabetically wins.
+    required: false
+    selector:
+      entity:
+        filter:
+          - domain: todo
+sequence:
+  - variables:
+      registry: "{{ names_list | default('todo.sonos_favorite_names', true) }}"
+      rooms: >-
+        {% set all = states.todo | map(attribute='entity_id')
+           | select('search', '_dial_favorites$') | list | sort %}{%
+           set p = priority_list | default('', true) %}{{
+           ([p] if p in all else []) + (all | reject('eq', p) | list) }}
+  - condition: template
+    value_template: "{{ (rooms | length) > 0 and states(registry) not in ['unavailable', 'unknown'] }}"
+  - action: todo.get_items
+    target:
+      entity_id: "{{ registry }}"
+    data:
+      status:
+        - needs_action
+        - completed
+    response_variable: reg_resp
+  - action: todo.get_items
+    target:
+      entity_id: "{{ rooms }}"
+    data:
+      status:
+        - needs_action
+        - completed
+    response_variable: room_resp
+  - variables:
+      plan: >-
+        {% set flags = ['shuffle', 'shuffled', 's', 'in order', 'inorder', 'ordered', 'no shuffle', 'noshuffle'] %}{%
+           set r = namespace(ids=[], names=[], uids=[]) %}{%
+           for it in reg_resp[registry]['items'] %}{%
+             set d = it['description'] | default('', true) | string | trim %}{%
+             if d != '' and d not in r.ids %}{%
+               set r.ids = r.ids + [d] %}{%
+               set r.names = r.names + [it['summary'] | string | trim] %}{%
+               set r.uids = r.uids + [it['uid']] %}{%
+             endif %}{%
+           endfor %}{%
+           set reg = dict(zip(r.ids, r.names)) %}{%
+           set reguid = dict(zip(r.ids, r.uids)) %}{%
+           set dec = namespace(ids=[], names=[]) %}{%
+           for room in rooms %}{% for it in room_resp[room]['items'] %}{%
+             set d = it['description'] | default('', true) | string | trim %}{%
+             if d in reg and d not in dec.ids %}{%
+               set s = it['summary'] | string %}{%
+               set i = (s | lower).find('(in order)') %}{%
+               set core = ((s[:i] ~ s[i + 10:]) if i >= 0 else s) | replace('  ', ' ') | trim %}{%
+               set parts = core.split(' - ') %}{%
+               set hasflag = (parts | length) > 1 and (parts[-1] | trim | lower) in flags %}{%
+               set base = ((parts[:-1] | join(' - ')) if hasflag else core) | trim %}{%
+               if base != '' and base != reg[d] %}{%
+                 set dec.ids = dec.ids + [d] %}{%
+                 set dec.names = dec.names + [base] %}{%
+               endif %}{%
+             endif %}{%
+           endfor %}{% endfor %}{%
+           set decided = dict(zip(dec.ids, dec.names)) %}{%
+           set out = namespace(l=[]) %}{%
+           for d in dec.ids %}{%
+             set out.l = out.l + [{'e': registry, 'u': reguid[d], 'n': decided[d]}] %}{%
+           endfor %}{%
+           for room in rooms %}{% for it in room_resp[room]['items'] %}{%
+             set d = it['description'] | default('', true) | string | trim %}{%
+             if d in reg %}{%
+               set target = decided[d] if d in decided else reg[d] %}{%
+               set s = it['summary'] | string %}{%
+               set i = (s | lower).find('(in order)') %}{%
+               set core = ((s[:i] ~ s[i + 10:]) if i >= 0 else s) | replace('  ', ' ') | trim %}{%
+               set parts = core.split(' - ') %}{%
+               set hasflag = (parts | length) > 1 and (parts[-1] | trim | lower) in flags %}{%
+               set base = ((parts[:-1] | join(' - ')) if hasflag else core) | trim %}{%
+               if base != target %}{%
+                 set newname = target ~ (' (in order)' if i >= 0 else '') ~ ((' - ' ~ (parts[-1] | trim)) if hasflag else '') %}{%
+                 set out.l = out.l + [{'e': room, 'u': it['uid'], 'n': newname}] %}{%
+               endif %}{%
+             endif %}{%
+           endfor %}{% endfor %}{{ out.l }}
+  - repeat:
+      for_each: "{{ plan }}"
+      sequence:
+        - action: todo.update_item
+          target:
+            entity_id: "{{ repeat.item.e }}"
+          data:
+            item: "{{ repeat.item.u }}"
+            rename: "{{ repeat.item.n }}"

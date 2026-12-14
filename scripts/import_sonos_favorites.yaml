@@ -3,6 +3,11 @@ description: >-
   Adds every Sonos favorite that is not already on the chosen to-do list.
   Item name = favorite name, item description = Sonos ID. New items are
   checked off (benched) so they don't join the rotation until you uncheck them.
+  Existing items are matched by their ID and never renamed, reordered or
+  rechecked. With a "Names list" set, new items take their name from the item
+  with the same ID on that list. With "Remove missing" on, items whose ID is no
+  longer a Sonos favorite are deleted, unless more than the allowed number
+  would go at once.
 mode: queued
 icon: mdi:playlist-plus
 fields:
@@ -22,9 +27,55 @@ fields:
       entity:
         filter:
           - domain: sensor
+  names_list:
+    name: Names list
+    description: >-
+      Optional to-do list that remembers custom names (item description = Sonos
+      ID). New items are added under the name found there.
+    required: false
+    selector:
+      entity:
+        filter:
+          - domain: todo
+  remove_missing:
+    name: Remove missing
+    description: >-
+      Also delete list items whose Sonos ID is no longer a favorite. Items
+      without a Sonos ID in their description are never touched.
+    required: false
+    default: false
+    selector:
+      boolean:
+  max_remove:
+    name: Most items to remove in one run
+    description: >-
+      Safety limit. If more items than this look removed, nothing is deleted
+      and a notification is posted instead.
+    required: false
+    default: 3
+    selector:
+      number:
+        min: 1
+        max: 20
+        step: 1
+        mode: box
 sequence:
   - variables:
       fav_sensor: "{{ favorites_sensor | default('sensor.sonos_favorites', true) }}"
+      do_remove: "{{ remove_missing | default(false, true) | bool(false) }}"
+      remove_limit: "{{ max_remove | default(3, true) | int(3) }}"
+      names_entity: "{{ names_list | default('', true) }}"
+      use_names: "{{ (names_list | default('', true) | string)[:5] == 'todo.' and (names_list | default('', true)) != target_list }}"
+  - if: "{{ use_names }}"
+    then:
+      - action: todo.get_items
+        target:
+          entity_id: "{{ names_entity }}"
+        data:
+          status:
+            - needs_action
+            - completed
+        response_variable: names_resp
   - action: todo.get_items
     target:
       entity_id: "{{ target_list }}"
@@ -47,7 +98,12 @@ sequence:
           target:
             entity_id: "{{ target_list }}"
           data:
-            item: "{{ state_attr(fav_sensor, 'items')[repeat.item] | string }}"
+            item: >-
+              {% set nm = namespace(v='') %}{% if use_names %}{%
+                 for it in names_resp[names_entity]['items'] %}{%
+                 if (it['description'] | default('', true) | string | trim) == repeat.item %}{%
+                 set nm.v = it['summary'] | string | trim %}{% endif %}{% endfor %}{% endif %}{{
+                 nm.v if nm.v != '' else (state_attr(fav_sensor, 'items')[repeat.item] | string) }}
             description: "{{ repeat.item }}"
   - action: todo.get_items
     target:
@@ -69,3 +125,36 @@ sequence:
           data:
             item: "{{ repeat.item }}"
             status: completed
+  - if: "{{ do_remove }}"
+    then:
+      - variables:
+          sensor_ok: >-
+            {{ states(fav_sensor) not in ['unavailable', 'unknown', 'none', '']
+               and ((state_attr(fav_sensor, 'items') or {}) | length) > 0 }}
+          stale_uids: >-
+            {% set favs = (state_attr(fav_sensor, 'items') or {}).keys() | list %}{%
+               set ns = namespace(u=[]) %}{% for it in existing[target_list]['items'] %}{%
+               set d = (it['description'] | default('', true) | string | trim) %}{%
+               if d[:3] in ['FV:', 'SQ:'] and d not in favs %}{%
+               set ns.u = ns.u + [ it['uid'] ] %}{% endif %}{% endfor %}{{ ns.u }}
+      - choose:
+          - conditions: "{{ sensor_ok and (stale_uids | length) > 0 and (stale_uids | length) <= remove_limit }}"
+            sequence:
+              - repeat:
+                  for_each: "{{ stale_uids }}"
+                  sequence:
+                    - action: todo.remove_item
+                      target:
+                        entity_id: "{{ target_list }}"
+                      data:
+                        item: "{{ repeat.item }}"
+          - conditions: "{{ sensor_ok and (stale_uids | length) > remove_limit }}"
+            sequence:
+              - action: persistent_notification.create
+                data:
+                  title: Sonos favorites cleanup skipped
+                  message: >-
+                    {{ stale_uids | length }} items on {{ target_list }} are no
+                    longer Sonos favorites, which is more than the limit of
+                    {{ remove_limit }}. Nothing was deleted. If that is right,
+                    delete them from the list by hand.

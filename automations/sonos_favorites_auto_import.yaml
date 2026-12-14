@@ -1,0 +1,37 @@
+alias: Sonos Favorites - Auto Import to Dial Lists
+description: >-
+  When the Sonos favorites change, syncs the names list and every to-do list
+  whose entity ID ends in _dial_favorites: new favorites are added checked off
+  under their remembered name, and items whose favorite no longer exists are
+  removed (at most 3 per list per run). Never reorders or rechecks existing
+  items.
+mode: restart
+triggers:
+  - trigger: state
+    entity_id: sensor.sonos_favorites
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.to_state is not none
+         and trigger.to_state.state not in ['unavailable', 'unknown']
+         and (trigger.to_state.attributes.get('items') or {}) | length > 0 }}
+actions:
+  - delay:
+      seconds: 60
+  - action: script.import_sonos_favorites
+    data:
+      target_list: todo.sonos_favorite_names
+      remove_missing: true
+      max_remove: 3
+  - repeat:
+      for_each: >-
+        {{ states.todo | map(attribute='entity_id')
+           | select('search', '_dial_favorites$') | list }}
+      sequence:
+        - action: script.import_sonos_favorites
+          data:
+            target_list: "{{ repeat.item }}"
+            names_list: todo.sonos_favorite_names
+            remove_missing: true
+            max_remove: 3
+  - action: script.sync_sonos_favorite_names
