@@ -19,7 +19,9 @@ blueprint:
     "Import Sonos favorites" script fills that in for you). Check an item off to
     bench it. Shuffle follows the "Shuffle by default" toggle; to make one item
     play in order, add "(in order)" to its name. To force shuffle on one item
-    when the default is off, end its name with " - shuffle".
+    when the default is off, end its name with " - shuffle". A marker at the
+    start of a name, such as "*" or a star, is never spoken, so you can use it
+    to flag or sort favorites (for example "*John Summit").
 
     (B) TEXT BOX (used only when no to-do list is picked): one favorite per
     line, "Spoken name - play_id - shuffle", id and shuffle optional, separated
@@ -359,6 +361,8 @@ action:
               want_shuffle: >-
                 {{ false if (flag_off or (paren_pos | int(-1)) >= 0)
                    else (true if flag_on else (shuffle_default if use_todo else false)) }}
+              spoken_clean: "{{ speak_name | string | regex_replace('^[\\s*★☆⭐✦✧!#~+•]+', '') | trim }}"
+              spoken: "{{ spoken_clean if (spoken_clean | string) != '' else speak_name }}"
           - service: input_number.set_value
             target:
               entity_id: !input favorite_index_helper
@@ -371,10 +375,10 @@ action:
                     data:
                       entity_id: !input tts_engine
                       media_player_entity_id: !input sonos_target
-                      message: "{{ announce_prefix }} {{ speak_name }}"
+                      message: "{{ announce_prefix }} {{ spoken }}"
                   - delay:
                       seconds: >-
-                        {{ [ 1.0 + ((announce_prefix ~ ' ' ~ speak_name).split() | length)
+                        {{ [ 1.0 + ((announce_prefix ~ ' ' ~ spoken).split() | length)
                              * announce_pace, 12 ] | min }}
           - service: media_player.shuffle_set
             target:
@@ -399,6 +403,8 @@ action:
               fields: "{{ parts[:-1] if want_shuffle else parts }}"
               speak_name: "{{ fields[0] }}"
               play_id: "{{ fields[1] if (fields | length > 1 and fields[1] != '') else fields[0] }}"
+              spoken_clean: "{{ speak_name | string | regex_replace('^[\\s*★☆⭐✦✧!#~+•]+', '') | trim }}"
+              spoken: "{{ spoken_clean if (spoken_clean | string) != '' else speak_name }}"
           - choose:
               - conditions: "{{ announce_enabled }}"
                 sequence:
@@ -406,10 +412,10 @@ action:
                     data:
                       entity_id: !input tts_engine
                       media_player_entity_id: !input sonos_target
-                      message: "{{ announce_prefix }} {{ speak_name }}"
+                      message: "{{ announce_prefix }} {{ spoken }}"
                   - delay:
                       seconds: >-
-                        {{ [ 1.0 + ((announce_prefix ~ ' ' ~ speak_name).split() | length)
+                        {{ [ 1.0 + ((announce_prefix ~ ' ' ~ spoken).split() | length)
                              * announce_pace, 12 ] | min }}
           - service: media_player.shuffle_set
             target:
