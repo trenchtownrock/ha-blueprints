@@ -1,0 +1,424 @@
+blueprint:
+  name: Hue Tap Dial Buttons → Sonos (configurable tap + hold, with announce)
+  description: >
+    Companion to the Hue Tap Dial volume blueprint. Lets you assign each of the
+    four buttons a TAP action and a HOLD action (long-press ~0.8s) from a
+    dropdown: play, pause, play/pause toggle, next, previous, mute toggle,
+    ungroup, cycle through Sonos favorites, or play ONE specific favorite tied
+    to that button.
+
+    HOLD uses the Dial's NATIVE long-press event — instant and reliable, no
+    double-tap timing tricks. Runs as its own automation alongside the volume
+    one; both listen to the same Dial and ignore each other's events.
+
+    CYCLING — TWO WAYS TO SUPPLY THE FAVORITES:
+
+    (A) TO-DO LIST (recommended): pick a to-do list below. Every UNCHECKED item
+    on it is in the rotation, in the order shown (drag to reorder). The item's
+    NAME is what gets spoken; the item's DESCRIPTION holds the Sonos ID (the
+    "Import Sonos favorites" script fills that in for you). Check an item off to
+    bench it. Shuffle follows the "Shuffle by default" toggle; to make one item
+    play in order, add "(in order)" to its name. To force shuffle on one item
+    when the default is off, end its name with " - shuffle".
+
+    (B) TEXT BOX (used only when no to-do list is picked): one favorite per
+    line, "Spoken name - play_id - shuffle", id and shuffle optional, separated
+    by " - " (space-hyphen-space).
+
+    Either way, create a Number helper (min 0, max 50, step 1) and select it
+    below so the dial remembers which favorite is next.
+
+    SPECIFIC FAVORITE PER BUTTON: set a button's action to "Play specific
+    favorite" and fill in the matching "Button N — specific favorite" field
+    using the text format "Spoken name - play_id - shuffle".
+
+    Turn "Announce favorite name" on to have Piper say the name before the
+    music starts (applies to both cycling and specific-favorite playback).
+  domain: automation
+  input:
+    hue_dial_device:
+      name: Hue Tap Dial device
+      description: The same Tap Dial you used for the volume blueprint.
+      selector:
+        device:
+          integration: hue
+          multiple: false
+    sonos_target:
+      name: Sonos speaker
+      description: The speaker these buttons control.
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+              integration: sonos
+          multiple: false
+
+    button1_tap:
+      name: "Button 1 — tap"
+      default: "play_pause"
+      selector: &action_selector
+        select:
+          mode: dropdown
+          options:
+            - { label: "Do nothing", value: "none" }
+            - { label: "Play", value: "play" }
+            - { label: "Pause", value: "pause" }
+            - { label: "Play / Pause (toggle)", value: "play_pause" }
+            - { label: "Next track", value: "next_track" }
+            - { label: "Previous track", value: "previous_track" }
+            - { label: "Mute (toggle)", value: "mute_toggle" }
+            - { label: "Ungroup this speaker", value: "ungroup" }
+            - { label: "Cycle Sonos favorites", value: "cycle_favorite" }
+            - { label: "Play specific favorite", value: "play_specific" }
+    button1_hold:
+      name: "Button 1 — hold"
+      default: "none"
+      selector: *action_selector
+    button1_specific_favorite:
+      name: "Button 1 — specific favorite"
+      description: >
+        Used only if this button's tap or hold is set to "Play specific
+        favorite". Format: "Spoken Name - play_id - shuffle" (id/shuffle
+        optional).
+      default: ""
+      selector:
+        text:
+
+    button2_tap:
+      name: "Button 2 — tap"
+      default: "mute_toggle"
+      selector: *action_selector
+    button2_hold:
+      name: "Button 2 — hold"
+      default: "none"
+      selector: *action_selector
+    button2_specific_favorite:
+      name: "Button 2 — specific favorite"
+      description: >
+        Used only if this button's tap or hold is set to "Play specific
+        favorite". Format: "Spoken Name - play_id - shuffle" (id/shuffle
+        optional).
+      default: ""
+      selector:
+        text:
+
+    button3_tap:
+      name: "Button 3 — tap"
+      default: "previous_track"
+      selector: *action_selector
+    button3_hold:
+      name: "Button 3 — hold"
+      default: "none"
+      selector: *action_selector
+    button3_specific_favorite:
+      name: "Button 3 — specific favorite"
+      description: >
+        Used only if this button's tap or hold is set to "Play specific
+        favorite". Format: "Spoken Name - play_id - shuffle" (id/shuffle
+        optional).
+      default: ""
+      selector:
+        text:
+
+    button4_tap:
+      name: "Button 4 — tap"
+      default: "next_track"
+      selector: *action_selector
+    button4_hold:
+      name: "Button 4 — hold"
+      default: "none"
+      selector: *action_selector
+    button4_specific_favorite:
+      name: "Button 4 — specific favorite"
+      description: >
+        Used only if this button's tap or hold is set to "Play specific
+        favorite". Format: "Spoken Name - play_id - shuffle" (id/shuffle
+        optional).
+      default: ""
+      selector:
+        text:
+
+    favorites_todo:
+      name: "Favorites to-do list (recommended)"
+      description: >
+        Pick the to-do list that holds this dial's favorites. Unchecked items
+        are in the rotation, in list order. Leave empty to use the text box
+        below instead.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: todo
+          multiple: false
+    shuffle_default:
+      name: "Shuffle by default (to-do list favorites)"
+      description: >
+        On = every to-do list favorite shuffles unless its name contains
+        "(in order)". Off = nothing shuffles unless its name ends with
+        " - shuffle". Does not affect the text box or specific favorites.
+      default: true
+      selector:
+        boolean:
+    favorites_list:
+      name: "Sonos favorites to cycle — text box (fallback)"
+      description: >
+        Only used when no to-do list is picked above. ONE favorite per line, in
+        cycle order: "Name - id - shuffle".
+      default: ""
+      selector:
+        text:
+          multiline: true
+    favorite_index_helper:
+      name: "Favorite index helper (Number)"
+      description: >
+        The input_number helper that remembers which favorite is next. Required
+        only if you use cycling — otherwise just point it at any number helper.
+      selector:
+        entity:
+          filter:
+            - domain: input_number
+          multiple: false
+
+    announce_enabled:
+      name: "Announce favorite name"
+      description: >
+        Speak the favorite's name through the speaker before the music starts.
+      default: false
+      selector:
+        boolean:
+    tts_engine:
+      name: "TTS engine"
+      description: >
+        The text-to-speech entity used for announcements. Only needed when
+        "Announce favorite name" is on.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: tts
+          multiple: false
+    announce_prefix:
+      name: "Announcement phrase"
+      description: 'Spoken before the name. e.g. "Now playing" → "Now playing Beach Vibes".'
+      default: "Now playing"
+      selector:
+        text:
+    announce_pace:
+      name: "Announcement pacing (seconds per word)"
+      description: >
+        How long to wait per spoken word before starting the music. Lower =
+        music starts sooner (risk of cutting off speech); higher = more gap.
+        0.45 is a good starting point for Piper. Tune if the timing is off.
+      default: 0.45
+      selector:
+        number:
+          min: 0.2
+          max: 1.0
+          step: 0.05
+          mode: slider
+
+mode: queued
+max: 10
+max_exceeded: silent
+
+variables:
+  sonos_target: !input sonos_target
+  # Text-box favorites come in as a multiline string; split into clean lines.
+  favorites_raw: !input favorites_list
+  favorites_list: >-
+    {{ (favorites_raw | replace('\r\n', '\n') | replace('\r', '\n')).split('\n')
+       | map('trim') | reject('eq', '') | list }}
+  favorites_todo: !input favorites_todo
+  shuffle_default: !input shuffle_default
+  favorite_index_helper: !input favorite_index_helper
+  announce_enabled: !input announce_enabled
+  announce_prefix: !input announce_prefix
+  announce_pace: !input announce_pace
+  b1_tap: !input button1_tap
+  b1_hold: !input button1_hold
+  b1_specific: !input button1_specific_favorite
+  b2_tap: !input button2_tap
+  b2_hold: !input button2_hold
+  b2_specific: !input button2_specific_favorite
+  b3_tap: !input button3_tap
+  b3_hold: !input button3_hold
+  b3_specific: !input button3_specific_favorite
+  b4_tap: !input button4_tap
+  b4_hold: !input button4_hold
+  b4_specific: !input button4_specific_favorite
+  evt: "{{ trigger.event.data.type }}"
+  btn: "{{ trigger.event.data.subtype | int(0) }}"
+  is_tap: "{{ evt == 'short_release' }}"
+  is_hold: "{{ evt == 'long_release' }}"
+  action_to_run: >-
+    {{ ({1: [b1_tap, b1_hold], 2: [b2_tap, b2_hold],
+         3: [b3_tap, b3_hold], 4: [b4_tap, b4_hold]}[btn][0 if is_tap else 1])
+       if btn in [1, 2, 3, 4] else 'none' }}
+  specific_favorite_raw: >-
+    {{ ({1: b1_specific, 2: b2_specific, 3: b3_specific, 4: b4_specific}[btn])
+       if btn in [1, 2, 3, 4] else '' }}
+
+trigger:
+  - platform: event
+    event_type: hue_event
+    event_data:
+      device_id: !input hue_dial_device
+
+condition:
+  - condition: template
+    value_template: "{{ (is_tap or is_hold) and action_to_run != 'none' }}"
+
+action:
+  - choose:
+      - conditions: "{{ action_to_run == 'play' }}"
+        sequence:
+          - service: media_player.media_play
+            target:
+              entity_id: !input sonos_target
+
+      - conditions: "{{ action_to_run == 'pause' }}"
+        sequence:
+          - service: media_player.media_pause
+            target:
+              entity_id: !input sonos_target
+
+      - conditions: "{{ action_to_run == 'play_pause' }}"
+        sequence:
+          - service: media_player.media_play_pause
+            target:
+              entity_id: !input sonos_target
+
+      - conditions: "{{ action_to_run == 'next_track' }}"
+        sequence:
+          - service: media_player.media_next_track
+            target:
+              entity_id: !input sonos_target
+
+      - conditions: "{{ action_to_run == 'previous_track' }}"
+        sequence:
+          - service: media_player.media_previous_track
+            target:
+              entity_id: !input sonos_target
+
+      - conditions: "{{ action_to_run == 'mute_toggle' }}"
+        sequence:
+          - service: media_player.volume_mute
+            target:
+              entity_id: !input sonos_target
+            data:
+              is_volume_muted: "{{ not is_state_attr(sonos_target, 'is_volume_muted', true) }}"
+
+      - conditions: "{{ action_to_run == 'ungroup' }}"
+        sequence:
+          - service: media_player.unjoin
+            target:
+              entity_id: !input sonos_target
+
+      # ----- cycle through favorites (to-do list if picked, else text box) -----
+      - conditions: "{{ action_to_run == 'cycle_favorite' }}"
+        sequence:
+          - variables:
+              use_todo: "{{ favorites_todo is string and favorites_todo.startswith('todo.') }}"
+          - if: "{{ use_todo }}"
+            then:
+              - service: todo.get_items
+                target:
+                  entity_id: "{{ favorites_todo }}"
+                data:
+                  status: needs_action
+                response_variable: todo_resp
+          - variables:
+              count: >-
+                {{ (todo_resp[favorites_todo]['items'] | length) if use_todo
+                   else (favorites_list | length) }}
+          - condition: template
+            value_template: "{{ (count | int(0)) > 0 }}"
+          - variables:
+              cur: "{{ states(favorite_index_helper) | int(0) }}"
+              idx: "{{ cur % (count | int(1)) }}"
+              line: >-
+                {{ (todo_resp[favorites_todo]['items'][idx]['summary'] if use_todo
+                    else favorites_list[idx]) | string | trim }}
+              desc: >-
+                {{ ((todo_resp[favorites_todo]['items'][idx]['description'] | default('', true))
+                    if use_todo else '') | string | trim }}
+              parts: "{{ (line | string).split(' - ') | map('trim') | list }}"
+              last: "{{ (parts[-1] | string | lower) if (parts | length > 1) else '' }}"
+              flag_on: "{{ last in ['shuffle', 'shuffled', 's'] }}"
+              flag_off: "{{ last in ['in order', 'inorder', 'ordered', 'no shuffle', 'noshuffle'] }}"
+              fields: "{{ parts[:-1] if (flag_on or flag_off) else parts }}"
+              name_raw: "{{ (fields | join(' - ')) if use_todo else (fields[0] | string) }}"
+              paren_pos: "{{ (name_raw | string | lower).find('(in order)') }}"
+              speak_name: >-
+                {% set n = name_raw | string %}{% set i = paren_pos | int(-1) %}{{
+                  ((n[:i] ~ n[i + 10:]) if i >= 0 else n) | trim }}
+              play_id: >-
+                {% if (desc | string) != '' %}{{ desc }}{%
+                   elif (not use_todo) and (fields | length > 1) and ((fields[1] | string) != '')
+                   %}{{ fields[1] }}{% else %}{{ speak_name }}{% endif %}
+              want_shuffle: >-
+                {{ false if (flag_off or (paren_pos | int(-1)) >= 0)
+                   else (true if flag_on else (shuffle_default if use_todo else false)) }}
+          - service: input_number.set_value
+            target:
+              entity_id: !input favorite_index_helper
+            data:
+              value: "{{ (idx + 1) % (count | int(1)) }}"
+          - choose:
+              - conditions: "{{ announce_enabled }}"
+                sequence:
+                  - service: tts.speak
+                    data:
+                      entity_id: !input tts_engine
+                      media_player_entity_id: !input sonos_target
+                      message: "{{ announce_prefix }} {{ speak_name }}"
+                  - delay:
+                      seconds: >-
+                        {{ [ 1.0 + ((announce_prefix ~ ' ' ~ speak_name).split() | length)
+                             * announce_pace, 12 ] | min }}
+          - service: media_player.shuffle_set
+            target:
+              entity_id: !input sonos_target
+            data:
+              shuffle: "{{ want_shuffle }}"
+          - service: media_player.play_media
+            target:
+              entity_id: !input sonos_target
+            data:
+              media_content_id: "{{ play_id }}"
+              media_content_type: favorite_item_id
+
+      # ----- play ONE specific favorite tied to this button -----
+      - conditions: "{{ action_to_run == 'play_specific' }}"
+        sequence:
+          - condition: template
+            value_template: "{{ (specific_favorite_raw | trim) != '' }}"
+          - variables:
+              parts: "{{ specific_favorite_raw.split(' - ') | map('trim') | list }}"
+              want_shuffle: "{{ (parts | length > 0) and (parts[-1] | lower in ['shuffle', 'shuffled', 's']) }}"
+              fields: "{{ parts[:-1] if want_shuffle else parts }}"
+              speak_name: "{{ fields[0] }}"
+              play_id: "{{ fields[1] if (fields | length > 1 and fields[1] != '') else fields[0] }}"
+          - choose:
+              - conditions: "{{ announce_enabled }}"
+                sequence:
+                  - service: tts.speak
+                    data:
+                      entity_id: !input tts_engine
+                      media_player_entity_id: !input sonos_target
+                      message: "{{ announce_prefix }} {{ speak_name }}"
+                  - delay:
+                      seconds: >-
+                        {{ [ 1.0 + ((announce_prefix ~ ' ' ~ speak_name).split() | length)
+                             * announce_pace, 12 ] | min }}
+          - service: media_player.shuffle_set
+            target:
+              entity_id: !input sonos_target
+            data:
+              shuffle: "{{ want_shuffle }}"
+          - service: media_player.play_media
+            target:
+              entity_id: !input sonos_target
+            data:
+              media_content_id: "{{ play_id }}"
+              media_content_type: favorite_item_id

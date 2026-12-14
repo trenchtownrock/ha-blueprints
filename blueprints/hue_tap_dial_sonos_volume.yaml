@@ -1,0 +1,142 @@
+blueprint:
+  name: Hue Tap Dial → Sonos (Bridge / hue_event, step-scaled)
+  description: >
+    Controls Sonos volume + transport from a Philips Hue Tap Dial paired to the
+    Hue Bridge (official Hue integration — NOT Zigbee2MQTT). Reads the rotary
+    'steps' count out of each hue_event, so a fast spin jumps further and a slow
+    turn nudges — proportional, not fixed-increment-per-click. Works for a single
+    speaker or a bonded group: when the target speaker is grouped, every member
+    moves by the same delta, preserving the relative balance between them.
+  domain: automation
+  input:
+    hue_dial_device:
+      name: Hue Tap Dial device
+      description: Pick the Tap Dial device (must be paired to the Hue Bridge).
+      selector:
+        device:
+          integration: hue
+          multiple: false
+    sonos_target:
+      name: Sonos speaker
+      description: >
+        The Sonos speaker the dial controls. If this speaker is bonded into a
+        group, the whole group is adjusted together.
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+              integration: sonos
+          multiple: false
+    volume_per_step:
+      name: Volume change per rotary step
+      description: >
+        Multiplier converting rotary 'steps' into a volume change. Start at 0.002
+        and tune from there: raise it if the dial feels sluggish, lower it if a
+        small turn jumps too far. (A single detent reports a handful of steps; a
+        fast flick reports many — that's what gives you the speed scaling.)
+      default: 0.002
+      selector:
+        number:
+          min: 0.0002
+          max: 0.02
+          step: any
+          mode: box
+    min_volume:
+      name: Minimum volume floor
+      default: 0.0
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.01
+    max_volume:
+      name: Maximum volume ceiling
+      description: Safety cap so a fast spin can't blast the room. Raise if you want.
+      default: 0.6
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.01
+
+# queued (not restart): a fast spin arrives as a few batched events/sec from the
+# Bridge, so we serialize them instead of dropping or killing in-progress calls.
+mode: queued
+max: 25
+max_exceeded: silent
+
+variables:
+  sonos_target: !input sonos_target
+  volume_per_step: !input volume_per_step
+  min_volume: !input min_volume
+  max_volume: !input max_volume
+  # Scalar templates -> render to native int/float/bool (safe in variables).
+  steps: "{{ trigger.event.data.steps | int(0) }}"
+  delta: "{{ ((trigger.event.data.steps | int(0)) * (volume_per_step | float(0))) }}"
+  is_rotary: "{{ trigger.event.data.type in ['start', 'repeat'] }}"
+
+trigger:
+  - platform: event
+    event_type: hue_event
+    event_data:
+      device_id: !input hue_dial_device
+
+action:
+  - choose:
+      # ---- ROTARY CLOCKWISE → volume up ----
+      - conditions: "{{ is_rotary and trigger.event.data.subtype == 'clock_wise' }}"
+        sequence:
+          - repeat:
+              for_each: "{{ state_attr(sonos_target, 'group_members') or [sonos_target] }}"
+              sequence:
+                - service: media_player.volume_set
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    volume_level: >-
+                      {{ [ [ (state_attr(repeat.item, 'volume_level') | float(0)) + delta,
+                             max_volume ] | min, min_volume ] | max | float }}
+
+      # ---- ROTARY COUNTER-CLOCKWISE → volume down ----
+      - conditions: "{{ is_rotary and trigger.event.data.subtype == 'counter_clock_wise' }}"
+        sequence:
+          - repeat:
+              for_each: "{{ state_attr(sonos_target, 'group_members') or [sonos_target] }}"
+              sequence:
+                - service: media_player.volume_set
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    volume_level: >-
+                      {{ [ [ (state_attr(repeat.item, 'volume_level') | float(0)) - delta,
+                             max_volume ] | min, min_volume ] | max | float }}
+
+      # ---- BUTTON 1 → play / pause ----
+      - conditions: "{{ trigger.event.data.type == 'short_release' and trigger.event.data.subtype == 1 }}"
+        sequence:
+          - service: media_player.media_play_pause
+            target:
+              entity_id: "{{ sonos_target }}"
+
+      # ---- BUTTON 2 → mute toggle ----
+      - conditions: "{{ trigger.event.data.type == 'short_release' and trigger.event.data.subtype == 2 }}"
+        sequence:
+          - service: media_player.volume_mute
+            target:
+              entity_id: "{{ sonos_target }}"
+            data:
+              is_volume_muted: "{{ not is_state_attr(sonos_target, 'is_volume_muted', true) }}"
+
+      # ---- BUTTON 3 → previous track ----
+      - conditions: "{{ trigger.event.data.type == 'short_release' and trigger.event.data.subtype == 3 }}"
+        sequence:
+          - service: media_player.media_previous_track
+            target:
+              entity_id: "{{ sonos_target }}"
+
+      # ---- BUTTON 4 → next track ----
+      - conditions: "{{ trigger.event.data.type == 'short_release' and trigger.event.data.subtype == 4 }}"
+        sequence:
+          - service: media_player.media_next_track
+            target:
+              entity_id: "{{ sonos_target }}"

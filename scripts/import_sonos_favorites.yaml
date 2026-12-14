@@ -1,0 +1,71 @@
+alias: Import Sonos favorites
+description: >-
+  Adds every Sonos favorite that is not already on the chosen to-do list.
+  Item name = favorite name, item description = Sonos ID. New items are
+  checked off (benched) so they don't join the rotation until you uncheck them.
+mode: queued
+icon: mdi:playlist-plus
+fields:
+  target_list:
+    name: To-do list
+    description: The dial's favorites list to import into.
+    required: true
+    selector:
+      entity:
+        filter:
+          - domain: todo
+  favorites_sensor:
+    name: Sonos favorites sensor
+    description: Leave empty to use sensor.sonos_favorites.
+    required: false
+    selector:
+      entity:
+        filter:
+          - domain: sensor
+sequence:
+  - variables:
+      fav_sensor: "{{ favorites_sensor | default('sensor.sonos_favorites', true) }}"
+  - action: todo.get_items
+    target:
+      entity_id: "{{ target_list }}"
+    data:
+      status:
+        - needs_action
+        - completed
+    response_variable: existing
+  - variables:
+      known_ids: >-
+        {% set ns = namespace(ids=[]) %}{% for it in existing[target_list]['items'] %}{%
+           set ns.ids = ns.ids + [ (it['description'] | default('', true) | string | trim) ] %}{%
+           endfor %}{{ ns.ids }}
+      new_ids: >-
+        {{ (state_attr(fav_sensor, 'items') or {}).keys() | reject('in', known_ids) | list }}
+  - repeat:
+      for_each: "{{ new_ids }}"
+      sequence:
+        - action: todo.add_item
+          target:
+            entity_id: "{{ target_list }}"
+          data:
+            item: "{{ state_attr(fav_sensor, 'items')[repeat.item] | string }}"
+            description: "{{ repeat.item }}"
+  - action: todo.get_items
+    target:
+      entity_id: "{{ target_list }}"
+    data:
+      status: needs_action
+    response_variable: after
+  - variables:
+      bench_uids: >-
+        {% set ns = namespace(u=[]) %}{% for it in after[target_list]['items'] %}{%
+           if (it['description'] | default('', true) | string | trim) in new_ids %}{%
+           set ns.u = ns.u + [ it['uid'] ] %}{% endif %}{% endfor %}{{ ns.u }}
+  - repeat:
+      for_each: "{{ bench_uids }}"
+      sequence:
+        - action: todo.update_item
+          target:
+            entity_id: "{{ target_list }}"
+          data:
+            item: "{{ repeat.item }}"
+            status: completed
